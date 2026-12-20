@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo, useSyncExternalStore } from 'react'
 import { Card, CardContent, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -22,66 +22,21 @@ export function PairTab({ cards, updateElo, setActiveTab, addIndividualPick, set
   const [comparisons, setComparisons] = useState<[CardType, CardType][]>([])
   const [comparisonIndex, setComparisonIndex] = useState(0)
   const [currentPair, setCurrentPair] = useState<[CardType, CardType] | null>(null)
-  const [isPortrait, setIsPortrait] = useState(false)
+  const isPortrait = useSyncExternalStore(subscribeToOrientation, getIsPortrait, getServerIsPortrait)
   const [comparisonHistory, setComparisonHistory] = useState<[CardType, CardType, CardType | null][]>([]);
 
   const filteredCards = useMemo(() => {
     return cards.filter(card => card.title.toLowerCase() !== name.toLowerCase());
   }, [cards, name]);
 
-  const calculateComparisons = (cardCount: number) => {
-    // Adjust this number to control how many comparisons each user makes
-    const comparisonsPerCard = 5; // This means each card will appear 5 times
-    return cardCount * comparisonsPerCard / 2;
+  const showComparison = (pairs: [CardType, CardType][], index: number) => {
+    if (pairs.length === 0 || index < 0 || index >= pairs.length) {
+      setCurrentPair(null);
+      return;
+    }
+    const shuffledPair = shuffleArray([...pairs[index]]);
+    setCurrentPair([shuffledPair[0], shuffledPair[1]]);
   };
-
-  useEffect(() => {
-    if (!nameSubmitted) return;
-
-    const totalComparisons = calculateComparisons(filteredCards.length);
-    let allPairs: [CardType, CardType][] = [];
-    
-    // Generate all possible pairs
-    for (let i = 0; i < filteredCards.length; i++) {
-      for (let j = i + 1; j < filteredCards.length; j++) {
-        allPairs.push([filteredCards[i], filteredCards[j]]);
-      }
-    }
-
-    // Shuffle all pairs
-    allPairs = shuffleArray(allPairs);
-
-    // Select pairs ensuring each card appears an equal number of times
-    const selectedPairs: [CardType, CardType][] = [];
-    const cardAppearances: Record<string, number> = {};
-    filteredCards.forEach(card => cardAppearances[card.id] = 0);
-
-    while (selectedPairs.length < totalComparisons && allPairs.length > 0) {
-      const pair = allPairs.pop()!;
-      const [card1, card2] = pair;
-      if (cardAppearances[card1.id] < 5 && cardAppearances[card2.id] < 5) {
-        selectedPairs.push(pair);
-        cardAppearances[card1.id]++;
-        cardAppearances[card2.id]++;
-      }
-    }
-
-    setComparisons(selectedPairs);
-    setComparisonIndex(0);
-
-    const checkOrientation = () => setIsPortrait(window.innerHeight > window.innerWidth);
-    checkOrientation();
-    window.addEventListener('resize', checkOrientation);
-    return () => window.removeEventListener('resize', checkOrientation);
-  }, [filteredCards, nameSubmitted]);
-
-  useEffect(() => {
-    if (comparisons.length > 0) {
-      // Fix the type mismatch by explicitly creating a tuple
-      const shuffledPair = shuffleArray([...comparisons[comparisonIndex]]);
-      setCurrentPair([shuffledPair[0], shuffledPair[1]]);
-    }
-  }, [comparisonIndex, comparisons]);
 
   const handleChoice = (chosenCard: CardType | null) => {
     if (!currentPair) return;
@@ -99,7 +54,9 @@ export function PairTab({ cards, updateElo, setActiveTab, addIndividualPick, set
     if (comparisonIndex + 1 >= comparisons.length) {
       setActiveTab("results");
     } else {
-      setComparisonIndex(prevIndex => prevIndex + 1);
+      const nextIndex = comparisonIndex + 1;
+      setComparisonIndex(nextIndex);
+      showComparison(comparisons, nextIndex);
     }
   };
 
@@ -125,6 +82,10 @@ export function PairTab({ cards, updateElo, setActiveTab, addIndividualPick, set
   const handleNameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim()) {
+      const selectedPairs = buildComparisons(filteredCards);
+      setComparisons(selectedPairs);
+      setComparisonIndex(0);
+      showComparison(selectedPairs, 0);
       setNameSubmitted(true);
       setCurrentUser(name.trim());
     }
@@ -209,6 +170,49 @@ export function PairTab({ cards, updateElo, setActiveTab, addIndividualPick, set
       </div>
     </div>
   );
+}
+
+function subscribeToOrientation(onStoreChange: () => void) {
+  window.addEventListener('resize', onStoreChange);
+  return () => window.removeEventListener('resize', onStoreChange);
+}
+
+function getIsPortrait() {
+  return window.innerHeight > window.innerWidth;
+}
+
+function getServerIsPortrait() {
+  return false;
+}
+
+function buildComparisons(filteredCards: CardType[]): [CardType, CardType][] {
+  const comparisonsPerCard = 5; // This means each card will appear 5 times
+  const totalComparisons = filteredCards.length * comparisonsPerCard / 2;
+  let allPairs: [CardType, CardType][] = [];
+
+  for (let i = 0; i < filteredCards.length; i++) {
+    for (let j = i + 1; j < filteredCards.length; j++) {
+      allPairs.push([filteredCards[i], filteredCards[j]]);
+    }
+  }
+
+  allPairs = shuffleArray(allPairs);
+
+  const selectedPairs: [CardType, CardType][] = [];
+  const cardAppearances: Record<string, number> = {};
+  filteredCards.forEach(card => cardAppearances[card.id] = 0);
+
+  while (selectedPairs.length < totalComparisons && allPairs.length > 0) {
+    const pair = allPairs.pop()!;
+    const [card1, card2] = pair;
+    if (cardAppearances[card1.id] < 5 && cardAppearances[card2.id] < 5) {
+      selectedPairs.push(pair);
+      cardAppearances[card1.id]++;
+      cardAppearances[card2.id]++;
+    }
+  }
+
+  return selectedPairs;
 }
 
 // Fisher-Yates shuffle algorithm

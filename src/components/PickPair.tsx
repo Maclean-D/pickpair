@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { Button } from "@/components/ui/button"
 import { PickTab } from './PickTab'
 import { PairTab } from './PairTab'
@@ -22,18 +22,6 @@ export default function PickPair() {
     // and a lower initial Elo for more cards
     return Math.max(400, Math.round(1000 / Math.sqrt(cards.length || 1)));
   }, [cards.length]);
-
-  useEffect(() => {
-    setEloHistory(prevHistory => {
-      const newHistory = { ...prevHistory };
-      cards.forEach(card => {
-        if (!newHistory[card.id]) {
-          newHistory[card.id] = {};
-        }
-      });
-      return newHistory;
-    });
-  }, [cards]);
 
   const addCard = (card: Omit<Card, 'id' | 'elo'>) => {
     const newCard = { ...card, id: Date.now().toString(), elo: initialElo };
